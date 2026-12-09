@@ -100,6 +100,19 @@ pull.both = function(data.manager)
                       append.attributes = c("url", "details"))
 stopifnot(identical(pull.both(loaded), pull.both(dm)))
 
+#-- Ids stored as integers give the same records as ids stored as doubles --#
+integer.file = save.legacy(dm, "legacy-integer.rdata", edit = function(private) {
+    ids = private$i.url$cases$estimate$source.a$test.ont$`year__location`
+    storage.mode(ids) = "integer"
+    private$i.url$cases$estimate$source.a$test.ont$`year__location` = ids
+    ids = private$i.details$cases$estimate$source.a$test.ont$`year__location`
+    storage.mode(ids) = "integer"
+    private$i.details$cases$estimate$source.a$test.ont$`year__location` = ids
+})
+integer.ids = load.data.manager(integer.file)
+stopifnot(is.integer(integer.ids$url$cases$estimate$source.a$test.ont$`year__location`),
+          identical(integer.ids$metadata, loaded$metadata), identical(integer.ids$metadata.keys, loaded$metadata.keys))
+
 #-- Ids that are not positions in the url and details lists are handled as before, alongside ordinary ids --#
 odd.file = save.legacy(dm, "legacy-odd.rdata", edit = function(private) {
     ids = private$i.url$tests$estimate$source.b$test.ont$`year__location`
