@@ -3196,7 +3196,23 @@ JHEEM.DATA.MANAGER = R6::R6Class(
                 if (length(values) == 0) hashed else values
             }
 
+            # The record ID for one (url, details) pair, keyed by the pair pasted as "<url id>_<details id>";
+            # new pairs become records in the order they are first met
             pair.cache = new.env()
+            record.id.for.pair = function(pair) {
+                id = pair.cache[[pair]]
+                if (is.null(id)) {
+                    hashes = as.integer(strsplit(pair, "_", fixed = T)[[1]])
+                    record = private$normalize.metadata.record(list(url = split.hashed(private$i.url.list[[hashes[1]]]),
+                                                                    details = split.hashed(private$i.details.list[[hashes[2]]])))
+                    id = private$get.or.add.metadata.record(record)
+                    pair.cache[[pair]] = id
+                }
+                id
+            }
+            n.url = length(private$i.url.list)
+            n.details = length(private$i.details.list)
+
             n.skipped = 0
             for (outcome in names(private$i.data)) {
                 for (metric in names(private$i.data[[outcome]])) {
@@ -3218,17 +3234,29 @@ JHEEM.DATA.MANAGER = R6::R6Class(
                                 }
 
                                 has.both = which(!is.na(url.ids) & !is.na(details.ids))
-                                pair.keys = paste(url.ids[has.both], details.ids[has.both], sep = "_")
-                                for (pair in unique(pair.keys)) {
-                                    id = pair.cache[[pair]]
-                                    if (is.null(id)) {
-                                        hashes = as.integer(strsplit(pair, "_", fixed = T)[[1]])
-                                        record = private$normalize.metadata.record(list(url = split.hashed(private$i.url.list[[hashes[1]]]),
-                                                                                        details = split.hashed(private$i.details.list[[hashes[2]]])))
-                                        id = private$get.or.add.metadata.record(record)
-                                        pair.cache[[pair]] = id
+                                url.has = url.ids[has.both]
+                                details.has = details.ids[has.both]
+
+                                # The ids are positions in i.url.list and i.details.list, so one number identifies each pair.
+                                # Pasting a string for every data point instead took minutes on managers with ~10^8 points.
+                                # Distinct pairs are taken in the order they are first met, as with the strings, so the
+                                # records and their IDs come out the same. Ids that are not positions keep the string path
+                                if (length(has.both) > 0 &&
+                                    all(url.has == floor(url.has)) && all(details.has == floor(details.has)) &&
+                                    min(url.has) >= 1 && max(url.has) <= n.url &&
+                                    min(details.has) >= 1 && max(details.has) <= n.details &&
+                                    as.numeric(n.url) * n.details < 2^53) {
+                                    pair.codes = url.has + (details.has - 1) * n.url
+                                    rm(url.has, details.has)   # each pair's ids come back from its code; frees memory on large arrays
+                                    for (code in unique(pair.codes)) {
+                                        pair = paste((code - 1) %% n.url + 1, (code - 1) %/% n.url + 1, sep = "_")
+                                        record.ids[has.both[which(pair.codes == code)]] = record.id.for.pair(pair)
                                     }
-                                    record.ids[has.both[pair.keys == pair]] = id
+                                }
+                                else {
+                                    pair.keys = paste(url.has, details.has, sep = "_")
+                                    for (pair in unique(pair.keys))
+                                        record.ids[has.both[pair.keys == pair]] = record.id.for.pair(pair)
                                 }
 
                                 private$i.metadata[[outcome]][[metric]][[source]][[ont]][[strat]] = record.ids
